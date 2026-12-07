@@ -234,6 +234,7 @@ export default class VaultGitSyncPlugin extends Plugin {
       this.lastReport = report;
       this.policy.recordSync(report.writeRequests, report.pushed.length + report.deletedRemote.length > 0, report.deferred.length > 0);
       this.reportToUser(report);
+      await this.reloadPluginsWithNewSettings([...report.pulled, ...report.merged]);
       this.setStatus(report.deferred.length > 0 ? "pending" : report.errors.length > 0 ? "error" : "idle");
     } catch (e) {
       this.log(`sync failed: ${errorMessage(e)}`);
@@ -289,6 +290,47 @@ export default class VaultGitSyncPlugin extends Plugin {
       confirmDeletes: (paths) => this.confirmMassDelete(paths),
     });
     return { engine, io, matcher };
+  }
+
+  /**
+   * Plugins read their settings only when they load. When another device's
+   * settings for a plugin arrive, let that plugin pick them up right away:
+   * via onExternalSettingsChange (Obsidian API, 1.5.7+) when it implements it,
+   * otherwise by reloading the plugin. Reloading uses app.plugins, which is not
+   * part of the public API, so every step is guarded.
+   */
+  private async reloadPluginsWithNewSettings(pulled: string[]): Promise<void> {
+    const prefix = `${this.app.vault.configDir}/plugins/`;
+    const ids = new Set<string>();
+    for (const path of pulled) {
+      if (!path.startsWith(prefix) || !path.endsWith("/data.json")) continue;
+      const id = path.slice(prefix.length, -"/data.json".length);
+      if (id && !id.includes("/") && id !== this.manifest.id) ids.add(id);
+    }
+    if (ids.size === 0) return;
+    const registry = (this.app as unknown as {
+      plugins?: {
+        plugins?: Record<string, { onExternalSettingsChange?: () => unknown }>;
+        enabledPlugins?: Set<string>;
+        disablePlugin?: (id: string) => Promise<unknown>;
+        enablePlugin?: (id: string) => Promise<unknown>;
+      };
+    }).plugins;
+    for (const id of ids) {
+      try {
+        const instance = registry?.plugins?.[id];
+        if (!instance) continue; // not installed or not enabled here
+        if (typeof instance.onExternalSettingsChange === "function") {
+          await instance.onExternalSettingsChange();
+        } else if (registry?.disablePlugin && registry.enablePlugin && registry.enabledPlugins?.has(id)) {
+          await registry.disablePlugin(id);
+          await registry.enablePlugin(id);
+        }
+        this.log(`reloaded settings of plugin ${id}`);
+      } catch (e) {
+        this.log(`could not reload plugin ${id}: ${errorMessage(e)}`);
+      }
+    }
   }
 
   private async confirmMassDelete({ local, remote }: { local: string[]; remote: string[] }): Promise<boolean> {
