@@ -1,10 +1,12 @@
 import { type App, Modal, Notice, Platform, Plugin, Setting, TAbstractFile } from "obsidian";
 import { MAX_FILE_BYTES, MOBILE_MAX_FILE_BYTES, type SyncReport, SyncEngine } from "../core/engine";
+import { type AccessibleRepo, AuthError, GitHubDeviceAuth, type StoredAuth, TokenProvider, fetchLogin, listAccessibleRepos } from "../core/auth";
 import { ApiError, NetworkError, errorMessage } from "../core/errors";
 import { GitHubApi } from "../core/github";
 import { buildIgnoreMatcher } from "../core/ignore";
 import { DEFAULT_SCHEDULER, SyncPolicy } from "../core/scheduler";
 import { ObsidianHttp, ObsidianVaultIO, PluginFolderStore } from "./obsidian-io";
+import { GITHUB_APP_CLIENT_ID } from "./app-config";
 import { t } from "./i18n";
 import { DEFAULT_SETTINGS, type VaultGitSyncSettings, VaultGitSyncSettingTab } from "./settings";
 
@@ -76,6 +78,8 @@ export default class VaultGitSyncPlugin extends Plugin {
   private logLines: string[] = [];
   private lastReport: SyncReport | null = null;
   private readonly http = new ObsidianHttp();
+  private auth: GitHubDeviceAuth | null = null;
+  private tokens: TokenProvider | null = null;
   /** Mass deletion the user declined: not asked again (polling would show the dialog every few seconds). */
   private declinedDeletes: string | null = null;
   private approveHeldDeletes = false;
@@ -197,7 +201,7 @@ export default class VaultGitSyncPlugin extends Plugin {
 
   private configured(): string | null {
     const s = this.settings;
-    if (!s.owner || !s.repo || !s.token) return t().needRepo;
+    if (!s.owner || !s.repo || (!s.auth && !s.token)) return t().needRepo;
     if (!s.deviceName) return t().needDevice;
     return null;
   }
@@ -241,8 +245,10 @@ export default class VaultGitSyncPlugin extends Plugin {
       if (e instanceof ApiError && (e.status === 403 || e.status === 429)) {
         this.policy.recordRateLimit(e.retryAfterSec);
         this.setStatus("paused");
+      } else if (e instanceof AuthError) {
+        this.setStatus("error", t().signInAgain);
       } else if (e instanceof ApiError && e.status === 401) {
-        this.setStatus("error", t().tokenInvalid);
+        this.setStatus("error", this.settings.auth ? t().signInAgain : t().tokenInvalid);
       } else if (e instanceof NetworkError) {
         this.setStatus("offline");
       } else {
@@ -258,9 +264,17 @@ export default class VaultGitSyncPlugin extends Plugin {
 
   private async buildEngine(repair: boolean): Promise<{ engine: SyncEngine; io: ObsidianVaultIO; matcher: (p: string) => boolean }> {
     const s = this.settings;
-    const key = `${s.owner}/${s.repo}@${s.branch}#${s.token.slice(-6)}`;
+    const key = `${s.owner}/${s.repo}@${s.branch}#${s.auth ? "app" : s.token.slice(-6)}`;
     if (!this.api || this.apiKey !== key) {
-      this.api = new GitHubApi(this.http, { owner: s.owner, repo: s.repo, branch: s.branch, token: s.token });
+      this.api = s.auth
+        ? new GitHubApi(this.http, {
+            owner: s.owner,
+            repo: s.repo,
+            branch: s.branch,
+            token: () => this.tokenProvider().token(),
+            onUnauthorized: () => this.tokenProvider().forceRefresh(),
+          })
+        : new GitHubApi(this.http, { owner: s.owner, repo: s.repo, branch: s.branch, token: s.token });
       this.apiKey = key;
     }
     const adapter = this.app.vault.adapter;
@@ -331,6 +345,50 @@ export default class VaultGitSyncPlugin extends Plugin {
         this.log(`could not reload plugin ${id}: ${errorMessage(e)}`);
       }
     }
+  }
+
+  // ---------- GitHub App sign-in ----------
+
+  deviceAuth(): GitHubDeviceAuth {
+    this.auth ??= new GitHubDeviceAuth(this.http, GITHUB_APP_CLIENT_ID);
+    return this.auth;
+  }
+
+  private tokenProvider(): TokenProvider {
+    this.tokens ??= new TokenProvider(
+      this.deviceAuth(),
+      () => this.settings.auth,
+      async (a: StoredAuth | null) => {
+        this.settings.auth = a;
+        await this.saveSettings();
+      },
+    );
+    return this.tokens;
+  }
+
+  async completeSignIn(auth: StoredAuth): Promise<void> {
+    let login = "?";
+    try {
+      login = await fetchLogin(this.http, auth.accessToken);
+    } catch {
+      /* the login name is only shown in the settings */
+    }
+    this.settings.auth = { ...auth, login };
+    await this.saveSettings();
+    this.api = null;
+    new Notice(`Vault Git Sync: ${t().signedInNotice(login)}`);
+    this.restartScheduler();
+  }
+
+  async signOut(): Promise<void> {
+    this.settings.auth = null;
+    await this.saveSettings();
+    this.api = null;
+    this.restartScheduler();
+  }
+
+  async accessibleRepos(): Promise<AccessibleRepo[]> {
+    return listAccessibleRepos(this.http, await this.tokenProvider().token());
   }
 
   private async confirmMassDelete({ local, remote }: { local: string[]; remote: string[] }): Promise<boolean> {

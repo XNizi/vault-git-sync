@@ -7,7 +7,10 @@ export interface RepoConfig {
   owner: string;
   repo: string;
   branch: string;
-  token: string;
+  /** A fixed token, or a function returning a fresh one (GitHub App sign-in). */
+  token: string | (() => Promise<string>);
+  /** Called once after a 401; return true if a retry with a new token makes sense. */
+  onUnauthorized?: () => Promise<boolean>;
   baseUrl?: string; // default https://api.github.com
 }
 
@@ -59,20 +62,25 @@ export class GitHubApi {
     body?: unknown,
     extraHeaders: Record<string, string> = {},
     binary = false,
+    retried = false,
   ): Promise<HttpResponse> {
+    const token = typeof this.cfg.token === "function" ? await this.cfg.token() : this.cfg.token;
     const res = await this.http.request({
       binary,
       method,
       url: this.base + path,
       headers: {
         Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${this.cfg.token}`,
+        Authorization: `Bearer ${token}`,
         "X-GitHub-Api-Version": "2022-11-28",
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...extraHeaders,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    if (res.status === 401 && !retried && this.cfg.onUnauthorized && (await this.cfg.onUnauthorized())) {
+      return this.call(method, path, body, extraHeaders, binary, true);
+    }
     return res;
   }
 

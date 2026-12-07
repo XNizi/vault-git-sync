@@ -21,15 +21,17 @@ The vault lives in an ordinary Git repository, so other tools (including AI agen
 ## Requirements and network use
 
 - **A GitHub account is required**, with a repository for the vault (private recommended).
-- **Network use:** the plugin connects only to the GitHub API (`api.github.com`) to download and upload the files of your vault to the repository you configure. It sends nothing anywhere else. There is no telemetry and there are no ads.
-- Your GitHub token is stored locally in this plugin's settings on each device. The plugin's own folder is always excluded from sync, so the token never reaches the repository.
+- **Network use:** the plugin connects only to GitHub: `github.com` for signing in and `api.github.com` to download and upload the files of your vault to the repository you choose. It sends nothing anywhere else. There is no telemetry and there are no ads.
+- Your GitHub sign-in (access and refresh token) or manual token is stored locally in this plugin's settings on each device. Access tokens expire after 8 hours and are refreshed automatically. The plugin's own folder is always excluded from sync, so the token never reaches the repository.
 - The plugin does not access files outside your vault.
 
 ## Setup
 
 1. Create a repository on GitHub for your vault (private recommended). It can be empty.
-2. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) with access to **only that repository** and the permission **Contents: Read and write**.
-3. Install the plugin (see below), open its settings and fill in the repository owner, repository name, branch, token and a **device name** (different on each device, for example `phone` and `laptop`).
+2. Install the plugin (see below), open its settings and choose **Sign in with GitHub**. Enter the code on GitHub and approve. On first use GitHub asks you to install the Vault Git Sync app: choose **Only select repositories** and pick your vault repository. The plugin can reach only the repositories you select there.
+3. Pick the repository from the list, and set a **device name** (different on each device, for example `phone` and `laptop`).
+
+   Alternatively, without signing in: a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) with access to only that repository and **Contents: Read and write**, entered under *Manual token*.
 4. Turn on **Enabled**.
 
 Do not use this together with another sync for the same vault (iCloud, Obsidian Sync, Git plugins).
