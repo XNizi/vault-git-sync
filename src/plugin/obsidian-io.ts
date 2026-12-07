@@ -82,13 +82,19 @@ export class ObsidianVaultIO implements VaultIO {
       // The note is open in an editor: compare with the editor buffer (it may hold
       // keystrokes not yet saved) and change it through the Editor API, keeping the cursor.
       const view = this.openEditorFor(file);
-      if (view && newText !== null && expectedText !== null) {
+      // The editor works with LF line endings; CRLF files go through Vault.process
+      // so their bytes are kept exactly.
+      const plainLf = newText !== null && expectedText !== null && !newText.includes("\r") && !expectedText.includes("\r");
+      if (view && plainLf) {
         const editor = view.editor;
         if (editor.getValue() !== expectedText) throw changed();
         const cursor = editor.getCursor();
-        editor.setValue(newText);
+        editor.setValue(newText as string);
         const line = Math.min(cursor.line, editor.lineCount() - 1);
         editor.setCursor({ line, ch: Math.min(cursor.ch, editor.getLine(line).length) });
+        // The editor saves to disk with a delay; save now so the engine's
+        // read-back check sees the new content.
+        await view.save();
         return;
       }
       if (newText !== null && expectedText !== null) {

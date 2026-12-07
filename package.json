@@ -1,6 +1,6 @@
 {
   "name": "vault-git-sync",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Obsidian plugin: data-safe sync of a vault with GitHub via the REST API",
   "scripts": {
     "dev": "node esbuild.config.mjs",
