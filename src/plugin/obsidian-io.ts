@@ -1,5 +1,6 @@
 import { type App, type DataAdapter, MarkdownView, TFile, normalizePath as obsidianNormalize, requestUrl } from "obsidian";
 import { bytesEqual, toArrayBuffer } from "../core/bytes";
+import { FOLDER_PLACEHOLDER } from "../core/ignore";
 import { decodeText } from "../core/merge";
 import { NetworkError } from "../core/errors";
 import type { HttpClient, HttpRequest, HttpResponse } from "../core/http";
@@ -137,9 +138,60 @@ export class ObsidianVaultIO implements VaultIO {
   }
 
   async trash(path: string): Promise<void> {
-    const existing = this.app.vault.getAbstractFileByPath(obsidianNormalize(path));
-    if (existing instanceof TFile) await this.app.vault.trash(existing, false);
-    else await this.adapter.trashLocal(path);
+    const name = path.split("/").pop();
+    if (name === FOLDER_PLACEHOLDER) {
+      await this.adapter.remove(path); // empty marker, nothing to keep in the trash
+    } else {
+      const existing = this.app.vault.getFileByPath(obsidianNormalize(path));
+      if (existing) await this.app.vault.trash(existing, false);
+      else await this.adapter.trashLocal(path);
+    }
+    await this.pruneEmptyParents(path);
+  }
+
+  /**
+   * After a deletion that came from another device, remove folders it left empty,
+   * so a folder deleted elsewhere disappears here too. Only parents of the deleted
+   * file are touched, never folders the user created empty.
+   */
+  private async pruneEmptyParents(path: string): Promise<void> {
+    const parts = path.split("/").slice(0, -1);
+    while (parts.length > 0) {
+      const dir = parts.join("/");
+      if (dir.split("/").some((seg) => seg.startsWith("."))) return;
+      if (!(await this.adapter.exists(dir))) {
+        parts.pop();
+        continue;
+      }
+      const listing = await this.adapter.list(dir);
+      if (listing.files.length > 0 || listing.folders.length > 0) return;
+      const folder = this.app.vault.getFolderByPath(obsidianNormalize(dir));
+      if (folder) await this.app.vault.delete(folder, false);
+      else await this.adapter.rmdir(dir, false);
+      parts.pop();
+    }
+  }
+
+  /** Add a placeholder to every empty, visible folder so Git keeps it. Returns how many were added. */
+  async ensureFolderPlaceholders(isIgnored: (path: string) => boolean): Promise<number> {
+    let added = 0;
+    const walk = async (dir: string) => {
+      const listing = await this.adapter.list(dir);
+      for (const folder of listing.folders) {
+        const clean = folder.replace(/^\/+/, "");
+        if (clean.split("/").some((seg) => seg.startsWith("."))) continue;
+        if (isIgnored(`${clean}/${FOLDER_PLACEHOLDER}`)) continue;
+        const inner = await this.adapter.list(clean);
+        if (inner.files.length === 0 && inner.folders.length === 0) {
+          await this.adapter.write(`${clean}/${FOLDER_PLACEHOLDER}`, "");
+          added++;
+        } else {
+          await walk(clean);
+        }
+      }
+    };
+    await walk("");
+    return added;
   }
 
   private async ensureParent(path: string): Promise<void> {

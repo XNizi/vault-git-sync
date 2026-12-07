@@ -15,6 +15,7 @@ The vault lives in an ordinary Git repository, so other tools (including AI agen
 - **Checksums everywhere:** every download, write and upload is verified with Git's blob hash.
 - **Safety brakes:** many deletions at once (more than 10 and more than 20% of files) wait for your confirmation; files that cannot be read, are too large, or have names that clash only by letter case are skipped, never treated as deleted.
 - **Near-live:** remote changes are checked every 10 seconds while Obsidian is open (an unchanged branch costs one request that does not count against GitHub's rate limit). Your edits are pushed a few seconds after you stop typing, at most one commit every 30 seconds to stay within GitHub's write limits, and right away when you leave the app.
+- **Empty folders** are kept with a hidden `.gitkeep` file (Git stores only files; Obsidian does not show dotfiles). When a folder is deleted on another device, it disappears here too.
 - Settings of other plugins (`data.json`) are synced; their code only if you turn it on. The list of enabled plugins stays per device.
 
 ## Requirements and network use

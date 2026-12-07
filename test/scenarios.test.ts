@@ -513,5 +513,20 @@ describe("state and history safety", () => {
     await expect(phone.sync()).rejects.toThrow(/SHA-256/);
     expect(phone.vault.text("mine.md")).toBe("x\n");
   });
+
+  it("folder placeholders keep empty folders in the repo and their deletion propagates", async () => {
+    const { gh, phone, mac } = setup();
+    phone.vault.set("Projekty/.gitkeep", "");
+    await phone.sync();
+    expect(gh.files().has("Projekty/.gitkeep")).toBe(true);
+    await mac.sync();
+    expect(mac.vault.text("Projekty/.gitkeep")).toBe("");
+    // folder deleted on the phone (placeholder goes with it)
+    phone.vault.remove("Projekty/.gitkeep");
+    await phone.sync();
+    expect(gh.files().has("Projekty/.gitkeep")).toBe(false);
+    await mac.sync();
+    expect(mac.vault.text("Projekty/.gitkeep")).toBeUndefined();
+  });
 });
 

@@ -9,3 +9,4 @@ Vault Git Sync is designed for other tools, such as AI agents or scripts, to edi
 5. Do not create files whose names differ from existing ones only by letter case or Unicode normalization (NFC/NFD).
 6. Files named `Note (conflict YYYY-MM-DD abc1234).md` are conflict copies. Merge their content into the note before deleting them.
 7. Use Obsidian link syntax between notes: `[[Note name]]`.
+8. `.gitkeep` files keep otherwise empty folders in the repository. Leave them in place; delete one only together with its folder.

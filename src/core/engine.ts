@@ -248,7 +248,13 @@ export class SyncEngine {
       seenPaths.add(path);
       try {
         const lf = await this.hashLocal(path, state, true);
-        if (!lf) continue;
+        if (!lf) {
+          // Listed but cannot be stat'ed right now (being written, permissions):
+          // skip this round. Treating it as missing would delete it remotely.
+          unreadable.add(key);
+          report.skipped.push({ path: key, reason: "listed but not readable right now" });
+          continue;
+        }
         if (local.has(key)) {
           unreadable.add(key);
           report.skipped.push({ path: key, reason: "two local files with the same normalized name" });

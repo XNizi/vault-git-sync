@@ -3,6 +3,12 @@ import { normalizePath } from "./paths";
 
 export const PLUGIN_ID = "vault-git-sync";
 
+/**
+ * Hidden file that keeps an otherwise empty folder in Git (Git stores files,
+ * not folders). Obsidian does not show dotfiles, so it is invisible in the app.
+ */
+export const FOLDER_PLACEHOLDER = ".gitkeep";
+
 export interface IgnoreOptions {
   configDir: string; // usually ".obsidian"
   pluginDir?: string; // our own folder (manifest.dir); defaults to <configDir>/plugins/vault-git-sync
@@ -42,6 +48,9 @@ export function buildIgnoreMatcher(options: IgnoreOptions): IgnoreMatcher {
     if (!p) return true;
     if (hard.ignores(p)) return true;
     try {
+      // Folder placeholders follow their folder, even when .gitignore hides dotfiles
+      const slash = p.lastIndexOf("/");
+      if (p.slice(slash + 1) === FOLDER_PLACEHOLDER) return slash > 0 && soft.ignores(`${p.slice(0, slash)}/`);
       return soft.ignores(p);
     } catch {
       return false;

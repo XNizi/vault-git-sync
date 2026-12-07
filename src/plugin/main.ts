@@ -226,7 +226,9 @@ export default class VaultGitSyncPlugin extends Plugin {
     this.running = true;
     this.setStatus("syncing");
     try {
-      const engine = await this.buildEngine(req.repair);
+      const { engine, io, matcher } = await this.buildEngine(req.repair);
+      // Keep empty folders in Git with a hidden placeholder (invisible in Obsidian)
+      await io.ensureFolderPlaceholders(matcher);
       const push = req.push && this.policy.mayPush(req.leaving);
       const report = await engine.sync({ pushLocalChanges: push });
       this.lastReport = report;
@@ -253,7 +255,7 @@ export default class VaultGitSyncPlugin extends Plugin {
     }
   }
 
-  private async buildEngine(repair: boolean): Promise<SyncEngine> {
+  private async buildEngine(repair: boolean): Promise<{ engine: SyncEngine; io: ObsidianVaultIO; matcher: (p: string) => boolean }> {
     const s = this.settings;
     const key = `${s.owner}/${s.repo}@${s.branch}#${s.token.slice(-6)}`;
     if (!this.api || this.apiKey !== key) {
@@ -269,11 +271,13 @@ export default class VaultGitSyncPlugin extends Plugin {
       .map((l) => l.trim())
       .filter(Boolean);
     if (!s.syncPluginCode) extra.push(`${configDir}/plugins/*/main.js`, `${configDir}/plugins/*/styles.css`, `${configDir}/plugins/*/manifest.json`);
-    return new SyncEngine({
+    const io = new ObsidianVaultIO(this.app);
+    const matcher = buildIgnoreMatcher({ configDir, pluginDir, gitignore, extraPatterns: extra });
+    const engine = new SyncEngine({
       api: this.api,
-      vault: new ObsidianVaultIO(this.app),
+      vault: io,
       store: new PluginFolderStore(adapter, pluginDir),
-      matcher: buildIgnoreMatcher({ configDir, pluginDir, gitignore, extraPatterns: extra }),
+      matcher,
       device: s.deviceName,
       conflictLabel: t().conflictLabel,
       configDir,
@@ -284,6 +288,7 @@ export default class VaultGitSyncPlugin extends Plugin {
       log: (m) => this.log(m),
       confirmDeletes: (paths) => this.confirmMassDelete(paths),
     });
+    return { engine, io, matcher };
   }
 
   private async confirmMassDelete({ local, remote }: { local: string[]; remote: string[] }): Promise<boolean> {

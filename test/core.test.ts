@@ -65,6 +65,13 @@ describe("ignore", () => {
     expect(m(".obsidian/icons/lucide/a.svg")).toBe(false);
     expect(m(".obsidian/app.json")).toBe(false);
   });
+  it("always syncs folder placeholders, unless their folder is ignored", () => {
+    const dot = buildIgnoreMatcher({ configDir: ".obsidian", gitignore: ".*\nsecret/\n" });
+    expect(dot("Projekty/.gitkeep")).toBe(false);
+    expect(dot("Projekty/.hidden")).toBe(true);
+    expect(dot("secret/.gitkeep")).toBe(true);
+    expect(dot(".obsidian/plugins/vault-git-sync/.gitkeep")).toBe(true);
+  });
   it("applies .gitignore like git", () => {
     expect(m("secret/a.md")).toBe(true);
     expect(m("x.tmp")).toBe(true);
